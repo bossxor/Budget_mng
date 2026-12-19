@@ -50,6 +50,14 @@ class AppState extends ChangeNotifier {
   String font = 'noto';
   double textScale = 1.0;
   List<TxRow> rows = [];
+  final _locallyDeletedTxIds = <String>{};
+
+  bool wasLocallyDeleted(String id) => _locallyDeletedTxIds.contains(id);
+
+  void rememberDeletedTx(TxRow transaction) {
+    _locallyDeletedTxIds.add(transaction.id);
+    if (transaction.pairId case final pair?) _locallyDeletedTxIds.add(pair);
+  }
   Map<String, PersonalSuggestion> classificationSuggestions = {};
   int personalLearnedCount = 0;
   MonthSummary summary = MonthSummary(0, 0, {}, 0);
@@ -167,6 +175,7 @@ class AppState extends ChangeNotifier {
       classificationSuggestions = nextClassificationSuggestions;
       personalLearnedCount = nextPersonalLearnedCount;
       rows = nextRows;
+      _locallyDeletedTxIds.removeAll(nextRows.map((row) => row.id));
       summary = nextSummary;
       accounts = nextAccounts;
       rawTotal = nextRawTotal;
