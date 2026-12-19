@@ -1009,14 +1009,83 @@ Future<void> showEditSheet(BuildContext context, AppState s, TxRow t,
                   child: const Text('내 계좌 간 이체로 표시')),
             OutlinedButton(
                 onPressed: () async {
-                  await s.repo.delete(t.id);
-                  await s.refresh();
-                  if (ctx.mounted) { Navigator.pop(ctx); }
+                  final deleted = await showDialog<bool>(
+                    context: ctx,
+                    barrierDismissible: false,
+                    builder: (_) => _TxDeleteDialog(s, t),
+                  );
+                  if (deleted == true && ctx.mounted) Navigator.pop(ctx);
                 },
                 child: const Text('삭제')),
           ]),
         ]),
       ),
+    ),
+  );
+}
+
+class _TxDeleteDialog extends StatefulWidget {
+  const _TxDeleteDialog(this.state, this.transaction);
+  final AppState state;
+  final TxRow transaction;
+
+  @override
+  State<_TxDeleteDialog> createState() => _TxDeleteDialogState();
+}
+
+class _TxDeleteDialogState extends State<_TxDeleteDialog> {
+  bool _busy = false;
+  bool _deleted = false;
+  String? _error;
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      if (!_deleted) {
+        await widget.state.repo.delete(widget.transaction.id);
+        _deleted = true;
+      }
+      await widget.state.refresh();
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _deleted
+            ? '거래를 삭제했지만 목록을 불러오지 못했어요.'
+            : '삭제하지 못했어요. 다시 시도해 주세요.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy && !_deleted,
+    child: AlertDialog(
+      title: const Text('거래를 삭제할까요?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.transaction.title),
+          if (widget.transaction.pairId != null)
+            const Text('연결된 거래도 함께 삭제돼요.'),
+          if (_error case final error?)
+            Semantics(liveRegion: true, child: Text(error)),
+        ],
+      ),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: _busy ? null : () => Navigator.pop(context, _deleted),
+          child: Text(_deleted ? '닫기' : '취소'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(_busy ? '처리 중…' : _deleted ? '목록 다시 불러오기' : '삭제'),
+        ),
+      ],
     ),
   );
 }
