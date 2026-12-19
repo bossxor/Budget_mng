@@ -19,4 +19,4 @@ jobs:
           tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Exercise long confirmation and cancel at 200% text
-        run: flutter --no-version-check test --reporter expanded test/tx_delete_large_title_test.dart
+        run: flutter --no-version-check test --reporter expanded

@@ -877,6 +877,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
 Future<void> showEditSheet(BuildContext context, AppState s, TxRow t,
     {bool showRecommendation = true}) async {
+  if (s.wasLocallyDeleted(t.id)) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('이미 삭제된 거래예요. 목록을 새로고침해 주세요.'),
+    ));
+    return;
+  }
   if(t.status=='candidate'){
     final review=await s.repo.notificationReview(t.id);
     if(!context.mounted)return;
@@ -1045,6 +1051,7 @@ class _TxDeleteDialogState extends State<_TxDeleteDialog> {
       if (!_deleted) {
         await widget.state.repo.delete(widget.transaction.id);
         _deleted = true;
+        widget.state.rememberDeletedTx(widget.transaction);
       }
       await widget.state.refresh();
       if (mounted) Navigator.pop(context, true);
@@ -1063,6 +1070,7 @@ class _TxDeleteDialogState extends State<_TxDeleteDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy && !_deleted,
     child: AlertDialog(
+      scrollable: true,
       title: const Text('거래를 삭제할까요?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
