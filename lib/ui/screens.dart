@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import 'settlement_screens.dart';
 import 'theme.dart';
 import 'guided_entry.dart';
+import 'guided_save_attempt.dart';
 import 'personal_review.dart';
 import 'notification_review.dart';
 
@@ -1015,76 +1016,206 @@ Future<void> showEditSheet(BuildContext context, AppState s, TxRow t,
 }
 
 /// 거래 이름·금액·날짜·메모 수정.
-Future<void> showTxForm(BuildContext context, AppState s, TxRow t) {
-  final title = TextEditingController(text: t.title);
-  final amt = TextEditingController(text: '${t.amount}');
-  final note = TextEditingController(text: t.note ?? '');
-  var at = t.occurredAt;
-  String? err;
-  return showModalBottomSheet(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setS) => SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: title, decoration: const InputDecoration(labelText: '내용')),
+Future<void> showTxForm(BuildContext context, AppState s, TxRow t) =>
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      showDragHandle: false,
+      builder: (_) => _TxEditSheet(s, t),
+    );
+
+class _TxEditSheet extends StatefulWidget {
+  const _TxEditSheet(this.s, this.transaction);
+  final AppState s;
+  final TxRow transaction;
+
+  @override
+  State<_TxEditSheet> createState() => _TxEditSheetState();
+}
+
+class _TxEditSheetState extends State<_TxEditSheet> {
+  late final TextEditingController _title;
+  late final TextEditingController _amount;
+  late final TextEditingController _note;
+  late DateTime _at;
+  final _submission = GuidedSaveAttempt();
+  String? _amountError;
+  String? _saveError;
+  bool get _saving => _submission.locked;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.transaction;
+    _title = TextEditingController(text: t.title);
+    _amount = TextEditingController(text: '${t.amount}');
+    _note = TextEditingController(text: t.note ?? '');
+    _at = t.occurredAt;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _at,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (!mounted || _saving || d == null) return;
+    setState(
+      () => _at = DateTime(d.year, d.month, d.day, _at.hour, _at.minute),
+    );
+  }
+
+  Future<void> _pickTime() async {
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_at),
+    );
+    if (!mounted || _saving || time == null) return;
+    setState(
+      () =>
+          _at = DateTime(_at.year, _at.month, _at.day, time.hour, time.minute),
+    );
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final amount = int.tryParse(_amount.text.replaceAll(',', '').trim());
+    if (amount == null || amount < 0) {
+      setState(() => _amountError = '금액을 확인하세요');
+      return;
+    }
+    final title = _title.text;
+    final note = _note.text;
+    final at = _at;
+    final pending = _submission.run(
+      write: () => widget.s.repo.updateTx(
+        widget.transaction.id,
+        title: title,
+        amount: amount,
+        at: at,
+        note: note,
+      ),
+      refresh: widget.s.refresh,
+    );
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _amountError = null;
+      _saveError = null;
+    });
+    final outcome = await pending;
+    if (!mounted || outcome == GuidedSaveOutcome.ignored) return;
+    if (outcome == GuidedSaveOutcome.writeFailed) {
+      setState(() => _saveError = '저장하지 못했어요. 변경 내용을 확인하고 다시 시도해 주세요.');
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Navigator.pop(context);
+    if (outcome == GuidedSaveOutcome.savedWithoutRefresh) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('수정 내용을 저장했어요. 목록을 새로고침하지 못해 다시 열어 주세요.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        20 +
+            MediaQuery.viewInsetsOf(context).bottom +
+            MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('거래 수정', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           TextField(
-            controller: amt,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: '금액', suffixText: '원', errorText: err),
+            controller: _title,
+            enabled: !_saving,
+            decoration: const InputDecoration(labelText: '내용'),
           ),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: Text('${at.year}.${at.month}.${at.day} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}')),
-            TextButton(
-              onPressed: () async {
-                final d = await showDatePicker(
-                    context: ctx,
-                    initialDate: at,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime.now().add(const Duration(days: 365)));
-                if (d != null) setS(() => at = DateTime(d.year, d.month, d.day, at.hour, at.minute));
-              },
-              child: const Text('날짜'),
+          TextField(
+            controller: _amount,
+            enabled: !_saving,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: '금액',
+              suffixText: '원',
+              errorText: _amountError,
             ),
-            TextButton(
-              onPressed: () async {
-                final tm = await showTimePicker(
-                    context: ctx, initialTime: TimeOfDay.fromDateTime(at));
-                if (tm != null) setS(() => at = DateTime(at.year, at.month, at.day, tm.hour, tm.minute));
-              },
-              child: const Text('시간'),
-            ),
-          ]),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_at.year}.${_at.month}.${_at.day} ${_at.hour.toString().padLeft(2, '0')}:${_at.minute.toString().padLeft(2, '0')}',
+                ),
+              ),
+              TextButton(
+                onPressed: _saving ? null : _pickDate,
+                child: const Text('날짜'),
+              ),
+              TextButton(
+                onPressed: _saving ? null : _pickTime,
+                child: const Text('시간'),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           TextField(
-            controller: note,
+            controller: _note,
+            enabled: !_saving,
             maxLines: 2,
             decoration: const InputDecoration(labelText: '메모'),
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () async {
-                final a = int.tryParse(amt.text.replaceAll(',', ''));
-                if (a == null || a < 0) {
-                  setS(() => err = '금액을 확인하세요');
-                  return;
-                }
-                await s.repo.updateTx(t.id,
-                    title: title.text, amount: a, at: at, note: note.text);
-                await s.refresh();
-                if (ctx.mounted) { Navigator.pop(ctx); }
-              },
-              child: const Text('저장'),
+          if (_saveError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _saveError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              TextButton(
+                onPressed: _saving ? null : () => Navigator.pop(context),
+                child: const Text('취소'),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? '저장 중…' : '저장'),
+                ),
+              ),
+            ],
           ),
-        ]),
+        ],
       ),
     ),
   );

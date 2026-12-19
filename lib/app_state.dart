@@ -96,48 +96,99 @@ class AppState extends ChangeNotifier {
     await refresh();
   }
 
+  // Only the newest refresh may publish, and the displayed month and its data
+  // stay paired while a newer calendar selection is waiting for the database.
+  DateTime? _requestedMonth;
+  int _refreshGeneration = 0;
+
   /// 쌓인 알림을 거래로 변환하고 화면 데이터를 다시 읽는다.
   Future<void> refresh() async {
-    var saved = 0, review = 0;
-    await repo.processPending(onComplete: (s, r) { saved = s; review = r; });
-    if (saved > 0 || review > 0) {
-      try { await _channel.invokeMethod('ingestResult', {'saved': saved, 'review': review}); } catch (_) {}
-    }
-    await repo.pairTransfers();
-    await repo.refreshPersonalSuggestions();
-    classificationSuggestions = await repo.personalSuggestions();
-    personalLearnedCount = await repo.personalExampleCount();
-    rows = await repo.monthTx(month);
-    for (final row in rows) { row.personalReview = classificationSuggestions.containsKey(row.id); }
-    summary = await repo.summary(month);
-    accounts = await repo.accounts();
-    rawTotal = await repo.rawCount();
-    receivable =
-        (await repo.settlements.all()).fold(0, (a, x) => a + x.outstanding);
-    suggestions = await repo.settlements.suggestions();
-    overdue = await repo.settlements.overdue();
-    budgetLines = await repo.budget.status(summary.expense, summary.byCategory);
-    recurring = await repo.budget.recurring();
-    requestTemplate =
-        (await repo.getKv('req_template')) ?? defaultRequestTemplate;
-    savings = await repo.planning.savings(month);
-    plans = await repo.planning.status(month);
-    gaps = await repo.gaps();
-    sources = await repo.sourceStatus();
-    final lb = int.tryParse(await repo.getKv('last_backup_at') ?? '');
-    lastBackupAt = lb == null ? null : DateTime.fromMillisecondsSinceEpoch(lb);
-    rawKeepDays = int.tryParse(await repo.getKv('raw_keep_days') ?? '') ?? 90;
-    final bg = int.tryParse(await repo.getKv('bg_last_run') ?? '');
-    bgLastRun = bg == null ? null : DateTime.fromMillisecondsSinceEpoch(bg);
-    bgTotalSaved = int.tryParse(await repo.getKv('bg_total_saved') ?? '') ?? 0;
+    final generation = ++_refreshGeneration;
+    final targetMonth = _requestedMonth ?? month;
     try {
-      listenerOn = await _channel.invokeMethod<bool>('isListenerEnabled') ?? false;
-    } catch (_) {
-      listenerOn = false;
+      var saved = 0, review = 0;
+      await repo.processPending(onComplete: (s, r) {
+        saved = s;
+        review = r;
+      });
+      if (saved > 0 || review > 0) {
+        try {
+          await _channel.invokeMethod('ingestResult', {
+            'saved': saved, 'review': review,
+          });
+        } catch (_) {}
+      }
+      await repo.pairTransfers();
+      await repo.refreshPersonalSuggestions();
+      final nextClassificationSuggestions = await repo.personalSuggestions();
+      final nextPersonalLearnedCount = await repo.personalExampleCount();
+      final nextRows = await repo.monthTx(targetMonth);
+      for (final row in nextRows) {
+        row.personalReview = nextClassificationSuggestions.containsKey(row.id);
+      }
+      final nextSummary = await repo.summary(targetMonth);
+      final nextAccounts = await repo.accounts();
+      final nextRawTotal = await repo.rawCount();
+      final nextReceivable =
+          (await repo.settlements.all()).fold(0, (a, x) => a + x.outstanding);
+      final nextSuggestions = await repo.settlements.suggestions();
+      final nextOverdue = await repo.settlements.overdue();
+      final nextBudgetLines =
+          await repo.budget.status(nextSummary.expense, nextSummary.byCategory);
+      final nextRecurring = await repo.budget.recurring();
+      final nextRequestTemplate =
+          (await repo.getKv('req_template')) ?? defaultRequestTemplate;
+      final nextSavings = await repo.planning.savings(targetMonth);
+      final nextPlans = await repo.planning.status(targetMonth);
+      final nextGaps = await repo.gaps();
+      final nextSources = await repo.sourceStatus();
+      final lb = int.tryParse(await repo.getKv('last_backup_at') ?? '');
+      final nextLastBackupAt =
+          lb == null ? null : DateTime.fromMillisecondsSinceEpoch(lb);
+      final nextRawKeepDays =
+          int.tryParse(await repo.getKv('raw_keep_days') ?? '') ?? 90;
+      final bg = int.tryParse(await repo.getKv('bg_last_run') ?? '');
+      final nextBgLastRun =
+          bg == null ? null : DateTime.fromMillisecondsSinceEpoch(bg);
+      final nextBgTotalSaved =
+          int.tryParse(await repo.getKv('bg_total_saved') ?? '') ?? 0;
+      var nextListenerOn = false;
+      try {
+        nextListenerOn =
+            await _channel.invokeMethod<bool>('isListenerEnabled') ?? false;
+      } catch (_) {}
+      if (generation != _refreshGeneration) return;
+      await repo.writeWidgetSnapshot();
+      await updateWidgets();
+      if (generation != _refreshGeneration) return;
+
+      month = targetMonth;
+      _requestedMonth = null;
+      classificationSuggestions = nextClassificationSuggestions;
+      personalLearnedCount = nextPersonalLearnedCount;
+      rows = nextRows;
+      summary = nextSummary;
+      accounts = nextAccounts;
+      rawTotal = nextRawTotal;
+      receivable = nextReceivable;
+      suggestions = nextSuggestions;
+      overdue = nextOverdue;
+      budgetLines = nextBudgetLines;
+      recurring = nextRecurring;
+      requestTemplate = nextRequestTemplate;
+      savings = nextSavings;
+      plans = nextPlans;
+      gaps = nextGaps;
+      sources = nextSources;
+      lastBackupAt = nextLastBackupAt;
+      rawKeepDays = nextRawKeepDays;
+      bgLastRun = nextBgLastRun;
+      bgTotalSaved = nextBgTotalSaved;
+      listenerOn = nextListenerOn;
+      notifyListeners();
+    } finally {
+      if (generation == _refreshGeneration) _requestedMonth = null;
     }
-    await repo.writeWidgetSnapshot();
-    await updateWidgets();
-    notifyListeners();
   }
 
   Future<void> requestResultNotifications() async {
@@ -170,7 +221,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> shiftMonth(int d) async {
-    month = DateTime(month.year, month.month + d);
+    final from = _requestedMonth ?? month;
+    _requestedMonth = DateTime(from.year, from.month + d);
     await refresh();
   }
 
