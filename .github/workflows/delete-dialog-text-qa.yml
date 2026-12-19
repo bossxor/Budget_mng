@@ -1,0 +1,22 @@
+name: Budget large-text delete confirmation
+on:
+  push:
+    branches: ['qa/delete-dialog-text']
+permissions:
+  contents: read
+jobs:
+  widget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install verified official Flutter SDK
+        run: |
+          curl --fail --silent --show-error --location --max-time 360 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.7-stable.tar.xz -o "$RUNNER_TEMP/flutter.tar.xz"
+          echo "af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Exercise long confirmation and cancel at 200% text
+        run: flutter --no-version-check test --reporter expanded test/tx_delete_large_title_test.dart
