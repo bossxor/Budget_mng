@@ -1070,6 +1070,7 @@ class _TxDeleteDialogState extends State<_TxDeleteDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy && !_deleted,
     child: AlertDialog(
+      scrollable: true,
       title: const Text('거래를 삭제할까요?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
