@@ -263,21 +263,27 @@ class _ShellState extends State<Shell> {
 class MonthBar extends StatelessWidget {
   const MonthBar(this.s, {super.key});
   final AppState s;
+  Widget _arrow(IconData icon, String label, int delta) => Tooltip(
+        message: label,
+        // The icon supplies the spoken label; do not announce it twice.
+        excludeFromSemantics: true,
+        child: IconButton(
+          onPressed: () => s.shiftMonth(delta),
+          icon: Icon(icon, semanticLabel: label),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconButton(
-                onPressed: () => s.shiftMonth(-1),
-                icon: const Icon(Icons.chevron_left_rounded)),
+            _arrow(Icons.chevron_left_rounded, '이전 달', -1),
             Expanded(child: Text('${s.month.year}년 ${s.month.month}월',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-            IconButton(
-                onPressed: () => s.shiftMonth(1),
-                icon: const Icon(Icons.chevron_right_rounded)),
+            _arrow(Icons.chevron_right_rounded, '다음 달', 1),
           ],
         ),
       );
