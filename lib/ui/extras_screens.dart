@@ -40,7 +40,7 @@ class _ReportScreenState extends State<ReportScreen> {
         builder: (context, snap) {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final r = snap.data!;
-          final maxC = r.categories.isEmpty ? 1 : r.categories.first.amount;
+          final maxC = r.categories.isEmpty || r.categories.first.amount <= 0 ? 1 : r.categories.first.amount;
           final up = r.expenseDelta > 0;
           return ListView(padding: const EdgeInsets.all(16), children: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -99,10 +99,9 @@ class _ReportScreenState extends State<ReportScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Column(children: [
-                        Row(children: [
+                        Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 8, runSpacing: 4, children: [
                           Text(c.category,
                               style: const TextStyle(fontWeight: FontWeight.w600)),
-                          const Spacer(),
                           if (c.previous > 0)
                             Padding(
                               padding: const EdgeInsets.only(right: 8),
@@ -114,7 +113,7 @@ class _ReportScreenState extends State<ReportScreen> {
                             ),
                           Text('${fmt(c.amount)}원',
                               style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ]),
+                        ])),
                         const SizedBox(height: 4),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),

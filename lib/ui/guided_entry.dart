@@ -91,8 +91,13 @@ class _GuidedEntryState extends State<_GuidedEntry> {
             if(value==null||value<=0){setState(()=>error='금액을 입력하세요');return;}
             if(moving&&(account=='현금'||destination==null||account==destination)){setState(()=>error='서로 다른 보내는 통장과 받는 통장을 선택하세요. 통장 탭에서 먼저 추가할 수 있어요.');return;}
             setState((){saving=true;error=null;});
-            try{await widget.s.repo.addGuided(kind:moving?'transfer':kind,amount:value,title:title.text.trim().isEmpty?category:title.text.trim(),account:account!,destination:destination,category:category,at:at,note:note.text.trim());await widget.s.refresh();if(context.mounted)Navigator.pop(context,true);}
-            catch(_){if(mounted)setState((){saving=false;error='저장하지 못했어요. 다시 확인해 주세요.';});}
+            try{await widget.s.repo.addGuided(kind:moving?'transfer':kind,amount:value,title:title.text.trim().isEmpty?category:title.text.trim(),account:account!,destination:destination,category:category,at:at,note:note.text.trim());}
+            catch(_){if(mounted)setState((){saving=false;error='저장하지 못했어요. 다시 확인해 주세요.';});return;}
+            try { await widget.s.refresh(); }
+            catch (_) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('거래를 저장했지만 목록을 새로고침하지 못했어요. 다시 입력하지 말고 목록을 다시 열어 주세요.')));
+            }
+            if(context.mounted) Navigator.pop(context,true);
           },child:Text(saving?'저장 중…':'저장'))),
           TextButton(onPressed:saving?null:()=>setState(()=>step=0),child:const Text('돈의 성격 다시 선택')),
         ],

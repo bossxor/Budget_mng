@@ -46,8 +46,8 @@ Future<MonthReport> buildReport(Repo repo, DateTime month) async {
   final rows = await repo.monthTx(month);
 
   final cats = <CategoryDelta>[
-    for (final e in cur.byCategory.entries)
-      CategoryDelta(e.key, e.value, prev.byCategory[e.key] ?? 0),
+    for (final name in {...cur.byCategory.keys, ...prev.byCategory.keys})
+      CategoryDelta(name, cur.byCategory[name] ?? 0, prev.byCategory[name] ?? 0),
   ]..sort((a, b) => b.amount.compareTo(a.amount));
 
   final byMerchant = <String, (int, int)>{};
