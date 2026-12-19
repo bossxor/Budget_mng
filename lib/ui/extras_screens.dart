@@ -26,50 +26,111 @@ class _ReportScreenState extends State<ReportScreen> {
   late Future<MonthReport> _f = buildReport(widget.s.repo, _month);
 
   void _shift(int d) => setState(() {
-        _month = DateTime(_month.year, _month.month + d);
-        _f = buildReport(widget.s.repo, _month);
-      });
+    _month = DateTime(_month.year, _month.month + d);
+    _f = buildReport(widget.s.repo, _month);
+  });
+
+  void _retry() => setState(() {
+    _f = buildReport(widget.s.repo, _month);
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('월말 결산')),
-      body: FutureBuilder(
-        future: _f,
-        builder: (context, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-          final r = snap.data!;
-          final maxC = r.categories.isEmpty || r.categories.first.amount <= 0 ? 1 : r.categories.first.amount;
-          final up = r.expenseDelta > 0;
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(
-                  onPressed: () => _shift(-1),
-                  icon: const Icon(Icons.chevron_left_rounded)),
-              Text('${_month.year}년 ${_month.month}월',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              IconButton(
-                  onPressed: () => _shift(1),
-                  icon: const Icon(Icons.chevron_right_rounded)),
-            ]),
-            Container(
-              padding: const EdgeInsets.all(20),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                gradient: const LinearGradient(
-                  colors: [Dsn.blueDeep, Dsn.blue],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('월말 결산')),
+    body: Column(
+      children: [
+        _monthControls(),
+        Expanded(child: _reportBody(Theme.of(context).colorScheme)),
+      ],
+    ),
+  );
+
+  Widget _monthControls() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: '이전 달',
+          onPressed: () => _shift(-1),
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              '${_month.year}년 ${_month.month}월',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '다음 달',
+          onPressed: () => _shift(1),
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    ),
+  );
+
+  Widget _reportBody(ColorScheme cs) => FutureBuilder<MonthReport>(
+    future: _f,
+    builder: (context, snap) {
+      // FutureBuilder retains the last snapshot while a new month loads.
+      if (snap.connectionState != ConnectionState.done) {
+        return const Center(
+          child: CircularProgressIndicator(semanticsLabel: '월말 결산을 불러오는 중'),
+        );
+      }
+      if (snap.hasError || !snap.hasData) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('월말 결산을 불러오지 못했어요.', textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                TextButton(onPressed: _retry, child: const Text('다시 시도')),
+              ],
+            ),
+          ),
+        );
+      }
+      final r = snap.data!;
+      final maxC = r.categories.isEmpty || r.categories.first.amount <= 0
+          ? 1
+          : r.categories.first.amount;
+      final up = r.expenseDelta > 0;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: const LinearGradient(
+                colors: [Dsn.blueDeep, Dsn.blue],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${_month.month}월에 쓴 돈',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.9))),
-                Text('${fmt(r.expense)}원',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${_month.month}월에 쓴 돈',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9)),
+                ),
+                Text(
+                  '${fmt(r.expense)}원',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Text(
                   r.prevExpense == 0
@@ -78,104 +139,163 @@ class _ReportScreenState extends State<ReportScreen> {
                   style: TextStyle(color: Colors.white.withValues(alpha: 0.95)),
                 ),
                 const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(
-                      child: Text('들어온 돈 +${fmt(r.income)}원',
-                          style: const TextStyle(color: Colors.white))),
-                  Text('남은 돈 ${r.net < 0 ? '−' : ''}${fmt(r.net)}원',
-                      style: const TextStyle(color: Colors.white)),
-                ]),
-              ]),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '들어온 돈 +${fmt(r.income)}원',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                    Text(
+                      '남은 돈 ${r.net < 0 ? '−' : ''}${fmt(r.net)}원',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('카테고리',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '카테고리',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 8),
                   if (r.categories.isEmpty) const Text('이 달 지출이 없어요.'),
                   for (final c in r.categories)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(children: [
-                        Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 8, runSpacing: 4, children: [
-                          Text(c.category,
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                          if (c.previous > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Text(
-                                  '${c.delta >= 0 ? '▲' : '▼'} ${fmt(c.delta)}',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.delta > 0 ? Dsn.coral : Dsn.mint)),
+                      child: Column(
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  c.category,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (c.previous > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Text(
+                                      '${c.delta >= 0 ? '▲' : '▼'} ${fmt(c.delta)}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: c.delta > 0
+                                            ? Dsn.coral
+                                            : Dsn.mint,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  '${fmt(c.amount)}원',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
-                          Text('${fmt(c.amount)}원',
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ])),
-                        const SizedBox(height: 4),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: c.amount / maxC,
-                            minHeight: 8,
-                            color: Dsn.cat(c.category == '미분류' ? null : c.category),
-                            backgroundColor:
-                                Dsn.cat(c.category == '미분류' ? null : c.category)
-                                    .withValues(alpha: 0.14),
                           ),
-                        ),
-                      ]),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: c.amount / maxC,
+                              minHeight: 8,
+                              color: Dsn.cat(
+                                c.category == '미분류' ? null : c.category,
+                              ),
+                              backgroundColor: Dsn.cat(
+                                c.category == '미분류' ? null : c.category,
+                              ).withValues(alpha: 0.14),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                ]),
+                ],
               ),
             ),
-            if (r.topMerchants.isNotEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('많이 쓴 곳 Top 5',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          if (r.topMerchants.isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '많이 쓴 곳 Top 5',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     for (var i = 0; i < r.topMerchants.length; i++)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(children: [
-                          CircleAvatar(
+                        child: Row(
+                          children: [
+                            CircleAvatar(
                               radius: 13,
                               backgroundColor: cs.primaryContainer,
-                              child: Text('${i + 1}',
-                                  style: const TextStyle(fontSize: 12))),
-                          const SizedBox(width: 12),
-                          Expanded(
                               child: Text(
-                                  '${r.topMerchants[i].name}'
-                                  '${r.topMerchants[i].count > 1 ? ' · ${r.topMerchants[i].count}번' : ''}',
-                                  overflow: TextOverflow.ellipsis)),
-                          Text('${fmt(r.topMerchants[i].amount)}원',
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ]),
+                                '${i + 1}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                '${r.topMerchants[i].name}'
+                                '${r.topMerchants[i].count > 1 ? ' · ${r.topMerchants[i].count}번' : ''}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              '${fmt(r.topMerchants[i].amount)}원',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                  ]),
+                  ],
                 ),
               ),
-            if (r.biggestDay != null)
-              Card(
-                child: ListTile(
-                  leading: const RoundIcon(Icons.local_fire_department_rounded, Dsn.coral),
-                  title: const Text('가장 많이 쓴 날'),
-                  subtitle: Text(dayLabel(r.biggestDay!)),
-                  trailing: Text('${fmt(r.biggestDayAmount)}원',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          if (r.biggestDay != null)
+            Card(
+              child: ListTile(
+                leading: const RoundIcon(
+                  Icons.local_fire_department_rounded,
+                  Dsn.coral,
+                ),
+                title: const Text('가장 많이 쓴 날'),
+                subtitle: Text(dayLabel(r.biggestDay!)),
+                trailing: Text(
+                  '${fmt(r.biggestDayAmount)}원',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-          ]);
-        },
-      ),
-    );
-  }
+            ),
+        ],
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------- 검색/태그
