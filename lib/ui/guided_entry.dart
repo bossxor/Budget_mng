@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../data/repo.dart';
 import 'theme.dart';
+import 'guided_save_attempt.dart';
 
 Future<bool?> showGuidedEntry(BuildContext context, AppState s,
     {String? initialType, int? initialAmount, String? initialTitle}) =>
@@ -24,7 +25,8 @@ class _GuidedEntryState extends State<_GuidedEntry> {
   String? account,destination,error;
   String category='식비';
   DateTime at=DateTime.now();
-  bool saving=false;
+  final submission = GuidedSaveAttempt();
+  bool get saving => submission.locked;
   @override void initState(){super.initState();
     amount=TextEditingController(text:widget.amount?.toString()??'');
     title=TextEditingController(text:widget.title??'');
@@ -87,17 +89,26 @@ class _GuidedEntryState extends State<_GuidedEntry> {
           if(error!=null)Text(error!,style:TextStyle(color:cs.error)),
           const SizedBox(height:16),
           SizedBox(width:double.infinity,child:FilledButton(onPressed:saving?null:()async{
+            if (saving) return; // A queued activation can outlive the old button callback.
             final value=int.tryParse(amount.text.replaceAll(',','').trim());
             if(value==null||value<=0){setState(()=>error='금액을 입력하세요');return;}
             if(moving&&(account=='현금'||destination==null||account==destination)){setState(()=>error='서로 다른 보내는 통장과 받는 통장을 선택하세요. 통장 탭에서 먼저 추가할 수 있어요.');return;}
-            setState((){saving=true;error=null;});
-            try{await widget.s.repo.addGuided(kind:moving?'transfer':kind,amount:value,title:title.text.trim().isEmpty?category:title.text.trim(),account:account!,destination:destination,category:category,at:at,note:note.text.trim());}
-            catch(_){if(mounted)setState((){saving=false;error='저장하지 못했어요. 다시 확인해 주세요.';});return;}
-            try { await widget.s.refresh(); }
-            catch (_) {
-              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('거래를 저장했지만 목록을 새로고침하지 못했어요. 다시 입력하지 말고 목록을 다시 열어 주세요.')));
+            final pending = submission.run(
+              write: () => widget.s.repo.addGuided(kind:moving?'transfer':kind,amount:value,title:title.text.trim().isEmpty?category:title.text.trim(),account:account!,destination:destination,category:category,at:at,note:note.text.trim()),
+              refresh: widget.s.refresh,
+            );
+            setState(() => error = null);
+            final outcome = await pending;
+            if (!mounted) return;
+            if (outcome == GuidedSaveOutcome.writeFailed) {
+              setState(() => error = '저장하지 못했어요. 다시 확인해 주세요.');
+              return;
             }
-            if(context.mounted) Navigator.pop(context,true);
+            if (outcome == GuidedSaveOutcome.ignored) return;
+            if (outcome == GuidedSaveOutcome.savedWithoutRefresh) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('거래를 저장했지만 목록을 새로고침하지 못했어요. 다시 입력하지 말고 목록을 다시 열어 주세요.')));
+            }
+            Navigator.pop(context, true);
           },child:Text(saving?'저장 중…':'저장'))),
           TextButton(onPressed:saving?null:()=>setState(()=>step=0),child:const Text('돈의 성격 다시 선택')),
         ],
