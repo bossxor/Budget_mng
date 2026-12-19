@@ -727,10 +727,14 @@ class Repo {
 
   Future<void> delete(String id) async {
     await _db.transaction((db) async {
-      final rows=await db.query('tx',where:'id=?',whereArgs:[id]);
+      final rows=await db.query('tx',where:'id=? AND deleted_at IS NULL',whereArgs:[id]);
       if(rows.isEmpty)return;
       if(['candidate','rejected'].contains(rows.single['status']))throw StateError('알림 확인에서 아니에요와 이유를 선택해 주세요.');
       for(final key in [id, if(rows.first['pair_id']!=null)rows.first['pair_id'] as String]) {
+        if (key != id && (await db.query('tx', columns: ['id'],
+            where: 'id=? AND deleted_at IS NULL', whereArgs: [key])).isEmpty) {
+          continue;
+        }
         await pauseAutoForTx(db,key);
         await db.delete('learning_example',where:'tx_id=?',whereArgs:[key]);
         await db.delete('learning_suggestion',where:'tx_id=?',whereArgs:[key]);

@@ -68,6 +68,24 @@ Future<void> _open(WidgetTester tester, _State state) async {
 }
 
 void main() {
+  testWidgets(
+    'closing after refresh failure cannot reopen the stale transaction',
+    (tester) async {
+      final repo = _DeleteRepo();
+      final state = _State(repo)..refreshFails = true;
+      await _open(tester, state);
+      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('거래 열기'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('이미 삭제된 거래'), findsOneWidget);
+      expect(find.text('삭제'), findsNothing);
+      expect(repo.writes, 1);
+    },
+  );
+
   testWidgets('opening and canceling delete does not write', (tester) async {
     final repo = _DeleteRepo();
     await _open(tester, _State(repo));

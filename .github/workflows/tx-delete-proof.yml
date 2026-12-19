@@ -21,29 +21,29 @@ jobs:
         with:
           path: probe
           persist-credentials: false
-          ref: ${{ matrix.mode == 'baseline' && '9689433d37904fa093998d7d47632814ff251b16' || github.sha }}
+          ref: ${{ matrix.mode == 'baseline' && '672c63e1dee675c05116fff208cdb70eef90b03b' || github.sha }}
       - name: Install verified official Flutter SDK
         run: |
           curl --fail --silent --show-error --location --max-time 360 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.7-stable.tar.xz -o "$RUNNER_TEMP/flutter.tar.xz"
           echo "af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c
           tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - name: Confirm old UI deletes before any confirmation
+      - name: Reproduce duplicate effects from a stale deleted row
         if: matrix.mode == 'baseline'
         working-directory: probe
         run: |
-          cp ../fixture/test/tx_delete_recovery_test.dart test/
+          cp ../fixture/test/tx_delete_idempotency_test.dart test/
           log="$(mktemp)"
           rc=0
-          flutter --no-version-check test --reporter expanded test/tx_delete_recovery_test.dart --plain-name 'opening and canceling delete does not write' >"$log" 2>&1 || rc=$?
+          flutter --no-version-check test --reporter expanded test/tx_delete_idempotency_test.dart >"$log" 2>&1 || rc=$?
           cat "$log"
           test "$rc" -eq 1
-          grep -F 'Expected: <0>' "$log"
-          grep -E 'Actual: +<1>' "$log"
-          echo 'BUDGET_EXPECTED_BASELINE_RED: opening the action immediately writes a deletion'
+          grep -F 'Expected: <2>' "$log"
+          grep -E 'Actual: +<6>' "$log"
+          echo 'BUDGET_EXPECTED_REPEAT_RED: three delete actions rewrote the two paired rows six times'
       - name: Exercise confirmed deletion and the rest of the widget regressions
         if: matrix.mode == 'candidate'
         working-directory: probe
         run: |
           flutter --no-version-check test --reporter expanded
-          echo 'BUDGET_CANDIDATE_GREEN: synthetic widget and app regressions passed'
+          echo 'BUDGET_DELETE_ONCE_GREEN: paired transaction plus widget and app regressions passed'
