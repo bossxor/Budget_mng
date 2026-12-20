@@ -65,6 +65,41 @@ void main() {
     expect((await repo.summary(month)).byCategory['쇼핑'], 80000);
   });
 
+  Future<String> addFixture() async {
+    await repo.addManual(type: 'expense', amount: 100, title: 'fixture', at: month);
+    return (await repo.monthTx(month)).single.id;
+  }
+
+  test('분할 교체 중 두 번째 쓰기가 실패하면 원래 분할이 유지된다', () async {
+    final id = await addFixture();
+    await repo.saveSplits(id, [TxSplit('original', 100)]);
+    await db.execute("CREATE TRIGGER fail_split BEFORE INSERT ON tx_split "
+        "WHEN NEW.category='fail' BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+    await expectLater(
+      repo.saveSplits(id, [TxSplit('new', 40), TxSplit('fail', 60)]),
+      throwsA(isA<DatabaseException>()),
+    );
+    expect((await repo.splitsOf(id)).map((s) => [s.category, s.amount]), [
+      ['original', 100],
+    ]);
+  });
+
+  test('태그 교체 중 두 번째 쓰기가 실패하면 원래 태그가 유지된다', () async {
+    final id = await addFixture();
+    await repo.tags.setTags(id, ['old']);
+    await db.execute("CREATE TRIGGER fail_tag BEFORE INSERT ON tx_tag "
+        "WHEN NEW.tag='fail' BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+    await expectLater(repo.tags.setTags(id, ['new', 'fail']),
+        throwsA(isA<DatabaseException>()));
+    expect(await repo.tags.tagsOf(id), ['old']);
+  });
+
+  test('표시 기호와 공백만 있는 태그는 저장하지 않는다', () async {
+    final id = await addFixture();
+    await repo.tags.setTags(id, ['#old', ' old ', '#', ' #  ']);
+    expect(await repo.tags.tagsOf(id), ['old']);
+  });
+
   test('태그와 검색', () async {
     await repo.addManual(type: 'expense', amount: 12000, title: '제주 흑돼지', category: '식비', at: DateTime(month.year, month.month, 6, 12));
     await repo.addManual(type: 'expense', amount: 3000, title: '편의점', at: DateTime(month.year, month.month, 7, 12));

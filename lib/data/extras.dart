@@ -15,14 +15,16 @@ class TagRepo {
   }
 
   Future<void> setTags(String txId, List<String> tags) async {
-    final clean = {
-      for (final t in tags)
-        if (t.trim().isNotEmpty) t.trim().replaceFirst(RegExp(r'^#'), '')
-    };
-    await _db.delete('tx_tag', where: 'tx_id=?', whereArgs: [txId]);
-    for (final t in clean) {
-      await _db.insert('tx_tag', {'tx_id': txId, 'tag': t});
-    }
+    final clean = tags
+        .map((tag) => tag.trim().replaceFirst(RegExp(r'^#'), '').trim())
+        .where((tag) => tag.isNotEmpty)
+        .toSet();
+    await _db.transaction((txn) async {
+      await txn.delete('tx_tag', where: 'tx_id=?', whereArgs: [txId]);
+      for (final tag in clean) {
+        await txn.insert('tx_tag', {'tx_id': txId, 'tag': tag});
+      }
+    });
   }
 
   /// 태그별 사용 횟수.

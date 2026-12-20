@@ -1,3 +1,4 @@
+import '../core/share_allocation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../core/notification_policy.dart';
 
@@ -484,22 +485,15 @@ class SettlementRepo {
 
   // ---- 집계용 ----
   /// 정산에 묶인 결제의 '내 몫' 금액 (결제별로 금액 비례 배분).
-  /// ponytail: 비례 배분 반올림으로 몇 원 오차가 날 수 있음. 정산당 결제 수가 적어 무시.
   Future<Map<String, int>> myAmountByTx() async {
     final out = <String, int>{};
     final r = await _db.query('settlement', where: 'deleted_at IS NULL', columns: ['id']);
     for (final m in r) {
       final v = await get(m['id'] as String);
       if (v == null || v.myPaid == 0) continue;
-      final target = v.myItemsTarget;
-      var left = target;
+      final amounts = allocateShares([for (final t in v.items) t.amount], v.myItemsTarget);
       for (var i = 0; i < v.items.length; i++) {
-        final t = v.items[i];
-        final mine = i == v.items.length - 1
-            ? left
-            : (t.amount * target / v.myPaid).round();
-        left -= mine;
-        out[t.id] = mine;
+        out[v.items[i].id] = amounts[i];
       }
     }
     return out;

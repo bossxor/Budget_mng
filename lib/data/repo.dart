@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../core/classify.dart';
+import '../core/share_allocation.dart';
 import '../core/parsers.dart';
 import '../core/personal_classifier.dart';
 import '../core/bank_accounts.dart';
@@ -482,12 +483,9 @@ class Repo {
         final sp = splits[t.id];
         if (sp != null && sp.isNotEmpty && t.amount > 0) {
           // 분할된 결제는 카테고리별로 나눠 센다 (정산 몫이 있으면 같은 비율로 축소).
-          var left = t.effective;
+          final amounts = allocateShares([for (final p in sp) p.amount], t.effective);
           for (var i = 0; i < sp.length; i++) {
-            final part = i == sp.length - 1
-                ? left
-                : (sp[i].amount * t.effective / t.amount).round();
-            left -= part;
+            final part = amounts[i];
             cat[sp[i].category] = (cat[sp[i].category] ?? 0) + part;
           }
         } else {
@@ -524,16 +522,18 @@ class Repo {
 
   /// 분할을 통째로 교체한다. 빈 목록이면 분할을 해제한다.
   Future<void> saveSplits(String txId, List<TxSplit> parts) async {
-    await _db.delete('tx_split', where: 'tx_id=?', whereArgs: [txId]);
-    for (final p in parts) {
-      await _db.insert('tx_split', {
-        'id': _newId(),
-        'tx_id': txId,
-        'category': p.category,
-        'amount': p.amount,
-        'memo': p.memo,
-      });
-    }
+    await _db.transaction((txn) async {
+      await txn.delete('tx_split', where: 'tx_id=?', whereArgs: [txId]);
+      for (final p in parts) {
+        await txn.insert('tx_split', {
+          'id': _newId(),
+          'tx_id': txId,
+          'category': p.category,
+          'amount': p.amount,
+          'memo': p.memo,
+        });
+      }
+    });
   }
 
   // ---- 누락 감지 ----

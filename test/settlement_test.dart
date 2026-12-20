@@ -25,6 +25,27 @@ void main() {
     return rows.firstWhere((t) => t.title == title);
   }
 
+  test('two won shared by four items never gives a negative share', () async {
+    final items = [for (var i = 0; i < 4; i++) await tx('expense', 1, 'item$i')];
+    await repo.settlements.create(title: 'fixture', txIds: items.map((t) => t.id).toList(),
+        shares: [ShareInput(null, 2), ShareInput('fixture-other', 2)]);
+    final values = (await repo.settlements.myAmountByTx()).values.toList();
+    expect(values, hasLength(4));
+    expect(values, everyElement(greaterThanOrEqualTo(0)));
+    expect(values.reduce((a,b) => a+b), 2);
+  });
+
+  test('category rounding is nonnegative and sums to my share', () async {
+    final item = await tx('expense', 4, 'category-fixture');
+    await repo.settlements.create(title: 'fixture', txIds: [item.id],
+        shares: [ShareInput(null, 2), ShareInput('fixture-other', 2)]);
+    await repo.saveSplits(item.id, [for (var i=0; i<4; i++) TxSplit('cat$i',1)]);
+    final totals = (await repo.summary(thisMonth)).byCategory.values.toList();
+    expect(totals, hasLength(4));
+    expect(totals, everyElement(greaterThanOrEqualTo(0)));
+    expect(totals.reduce((a,b) => a+b), 2);
+  });
+
   test('내 몫만 지출로 잡히고 정산 입금은 수입에서 빠진다', () async {
     final a = await tx('expense', 150000, '1차 고깃집', day: 2);
     final b = await tx('expense', 80000, '2차 호프', day: 2);
