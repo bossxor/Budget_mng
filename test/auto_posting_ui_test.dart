@@ -40,14 +40,19 @@ void main() {
     state.dispose();
     await db.close();
   });
-  Future<void> settle(WidgetTester t) async {
-    for (var i = 0; i < 30; i++) {
+  /// 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않으므로 펌프로 대체한다.
+  /// [ready]가 트리에 있으면(화면 밖이어도) 일찍 끝낸다.
+  Future<void> settle(WidgetTester t, [Finder? ready]) async {
+    for (var i = 0; i < 60; i++) {
       await t.pump(const Duration(milliseconds: 50));
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 30)),
       );
+      if (ready != null && ready.evaluate().isNotEmpty) {
+        await t.pump();
+        return;
+      }
     }
-    await t.pumpAndSettle();
   }
 
   testWidgets('안내형 확인에서 범위를 확인한 뒤 직접 자동 반영을 지정한다', (t) async {
@@ -69,7 +74,8 @@ void main() {
       ),
     );
     await t.runAsync(() => t.tap(find.text('시험 내역 열기')));
-    await settle(t);
+    // 패턴 버튼이 트리에 생긴 뒤에만 스크롤한다.
+    await settle(t, find.text('이 패턴은 지금부터 자동 반영'));
     await t.scrollUntilVisible(
       find.text('이 패턴은 지금부터 자동 반영'),
       150,
@@ -81,12 +87,12 @@ void main() {
           .first,
     );
     await t.ensureVisible(find.text('이 패턴은 지금부터 자동 반영'));
-    await t.pumpAndSettle();
+    await t.pump();
     await t.runAsync(() => t.tap(find.text('이 패턴은 지금부터 자동 반영')));
-    await t.pumpAndSettle();
+    await t.pump();
     expect(find.text('이 패턴만 자동 반영할까요?'), findsOneWidget);
     await t.runAsync(() => t.tap(find.text('이 패턴만 자동 반영')));
-    await settle(t);
+    await settle(t, find.text('시험 내역 열기'));
     expect(find.text('시험 내역 열기'), findsOneWidget);
     final patterns = (await t.runAsync(() => repo.autoPatterns()))!;
     expect(patterns.single.enabled, true);
@@ -112,9 +118,9 @@ void main() {
         ),
       ),
     );
-    await settle(t);
-    await t.scrollUntilVisible(find.text('자동 반영 일시중지'), 100);
-    await t.runAsync(() => t.tap(find.text('자동 반영 일시중지')));
+    await settle(t, find.widgetWithText(TextButton, '자동 반영 일시중지'));
+    await t.scrollUntilVisible(find.widgetWithText(TextButton, '자동 반영 일시중지'), 100);
+    await t.runAsync(() => t.tap(find.widgetWithText(TextButton, '자동 반영 일시중지')));
     await settle(t);
     final paused = (await t.runAsync(() => repo.autoProgress(p.key)))!;
     expect(paused.paused, true);

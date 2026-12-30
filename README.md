@@ -71,20 +71,44 @@
 | 토스 | 입금/출금, 모임통장 출금 안내 |
 
 명확한 입출금/결제 알림은 앱 등록 없이 자동 수집합니다. 부족한 형식은 설정 > 알림 수집 > 추가 수집 앱 관리에서 금융 앱을 지정할 수 있습니다. 이름·분류까지 정확히 읽게 하려면 `lib/core/parsers.dart`에 정규식 템플릿을, `parser_samples.json`에 샘플을 추가하면 됩니다.
-샘플은 가명 처리한 값만 저장소에 올리고, 실제 알림은 `samples.local/`(git 제외)에서만 사용합니다.
+템플릿이 없는 알림은 금액·입출금 방향만 짐작해 저장하거나(추가 수집 앱) 인식 못 한 알림에서 수동 입력 기본값으로 씁니다. 이 때 **잔액·누적**보다 **입금/출금/승인/결제**에 붙은 금액을 우선합니다.
+샘플은 가명 처리한 값만 저장소에 올리고, 실제 알림은 `samples.local/`(git 제외)에서만 사용합니다. 실제 계좌·카드 번호·실명은 커밋하지 마세요.
 
 ## 개발
 
+### 요구 사항
+- Flutter SDK (이 저장소 `pubspec.yaml`의 Dart SDK `^3.13.5`에 맞는 버전, 예: Flutter 3.47.7+)
+- Android용 APK 빌드 시 Android SDK / JDK
+
+### 설치·실행
+
 ```bash
 flutter pub get
-flutter test                 # 파서·정산·통장·백업 로직 테스트
+flutter run                 # 연결된 Android 기기/에뮬레이터
+```
+
+### 테스트·빌드
+
+```bash
+flutter test                # 파서·정산·통장·백업·UI 로직 테스트
+flutter analyze             # 정적 분석
 flutter build apk --release
 ```
+
+특정 파일만 돌릴 때 예: `flutter test test/parser_test.dart`
 
 - Flutter + Kotlin(`NotificationListenerService`), 로컬 SQLite(sqflite)
 - 알림 원문은 기기 내부 `budget.db`에만 저장되며 외부로 전송되지 않습니다.
 - Windows 네트워크 드라이브에서는 Gradle 빌드가 실패할 수 있으니 로컬 디스크에서 빌드하세요.
 - 디버그 빌드에서는 `adb shell cmd notification post`로 보낸 테스트 알림도 수집합니다 (릴리스 빌드에서는 무시).
+
+### 이번 PR 변경 요약 (주간 개선)
+
+- 템플릿 없는 알림 금액 짐작(`guessFromText`)이 **원 금액**을 먼저 고르고, 건수·할부·날짜 숫자와 잔액/누적을 건너뜀
+- 송금/이체로 **받은** 알림·`입출금` 문맥의 받은 돈을 수입으로 판정
+- VIP/TOP `P` 오인, `/` `:` `.` `-`·한글 날짜 오인 수정
+- 화살표 없는 카카오뱅크형 두 줄 알림 파싱
+- 단위 테스트·UI 로딩 대기(목표 위젯까지) 보강
 
 ## 라이선스
 
