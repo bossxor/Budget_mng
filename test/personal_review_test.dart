@@ -53,12 +53,16 @@ void main() {
     await db.close();
   });
 
-  Future<void> pumpAsync(WidgetTester tester, {int times = 40}) async {
+  Future<void> pumpAsync(WidgetTester tester, {int times = 40, Finder? ready}) async {
     for (var i = 0; i < times; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
+      if (ready != null && ready.evaluate().isNotEmpty) {
+        await tester.pump();
+        return;
+      }
     }
   }
 
@@ -80,8 +84,7 @@ void main() {
       await tester.tap(find.text('거래 열기'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    // 시트 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않는다.
-    await pumpAsync(tester);
+    await pumpAsync(tester, ready: find.text('분류 도우미'));
   }
 
   Future<void> settleSave(WidgetTester tester) async {
@@ -108,7 +111,9 @@ void main() {
     expect(find.text('분류를 반영하고 학습했어요.'), findsOneWidget);
     expect(await tester.runAsync(() => state.repo.personalExampleCount()), 3);
     state.completed = Completer<void>();
-    await tester.tap(find.text('되돌리기'));
+    final undo = find.widgetWithText(SnackBarAction, '되돌리기');
+    expect(undo, findsOneWidget);
+    await tester.tap(undo);
     await settleSave(tester);
     expect(await tester.runAsync(() => state.repo.personalExampleCount()), 2);
     expect(state.rows.firstWhere((r) => r.id == 'tx2').type, 'expense');

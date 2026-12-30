@@ -46,13 +46,23 @@ void main() {
             ),
           ),
         );
-        // 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않으므로 고정 횟수만 펌프한다.
-        for (var i = 0; i < 60; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
-          );
+        Future<void> settleUntil(Finder ready) async {
+          for (var i = 0; i < 80; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            // 후보 문장이 보이고 로딩 스피너가 없어야 승인 버튼이 동작한다.
+            if (ready.evaluate().isNotEmpty &&
+                find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+              await tester.pump();
+              return;
+            }
+          }
+          fail('화면이 준비되지 않았습니다: $ready');
         }
+
+        await settleUntil(find.textContaining('30,000원 입금했어'));
         expect(find.textContaining('30,000원 입금했어'), findsOneWidget);
         expect(
           (await tester.runAsync(() => repo.summary(DateTime.now())))!.income,
@@ -67,11 +77,14 @@ void main() {
         } else {
           await tester.runAsync(() => tester.tap(find.text('맞아요, 거래예요')));
         }
-        for (var i = 0; i < 60; i++) {
+        for (var i = 0; i < 80; i++) {
           await tester.pump(const Duration(milliseconds: 50));
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
+          final feedback =
+              await tester.runAsync(() => db.query('notif_feedback'));
+          if (feedback != null && feedback.isNotEmpty) break;
         }
         expect(tester.takeException(), isNull);
         expect(

@@ -138,6 +138,53 @@ void main() {
     expect(g.type, 'expense');
   });
 
+  test('guessFromText는 건수·할부·다른 날짜보다 원 금액을 우선한다', () {
+    var g = guessFromText('결제 2건\n5,000원 승인');
+    expect(g.amount, 5000);
+    expect(g.type, 'expense');
+
+    g = guessFromText('결제 3개월\n30,000원 승인');
+    expect(g.amount, 30000);
+
+    g = guessFromText('승인 12.31\n5,000원 결제');
+    expect(g.amount, 5000);
+
+    g = guessFromText('승인 12월 31일\n5,000원 승인');
+    expect(g.amount, 5000);
+  });
+
+  test('guessFromText는 송금·입출금 문맥의 받은 돈을 수입으로 본다', () {
+    var g = guessFromText('송금 3,000원 받았어요');
+    expect(g.amount, 3000);
+    expect(g.type, 'income');
+
+    g = guessFromText('입출금통장\n5,000원을 받았어요');
+    expect(g.amount, 5000);
+    expect(g.type, 'income');
+  });
+
+  test('guessFromText는 잔액: 콜론과 긴 숫자 경계를 지킨다', () {
+    var g = guessFromText('잔액: 900,000원\n마트 7,000원');
+    expect(g.amount, 7000);
+    expect(g.type, 'expense');
+
+    g = guessFromText('출금 1234567890123456원'); // 16자리 → 거부
+    expect(g.amount, isNull);
+    g = guessFromText('출금 123456789012345원'); // 15자리 → 허용
+    expect(g.amount, 123456789012345);
+  });
+
+  test('화살표 없는 카카오뱅크 출금은 첫 줄을 계좌로 본다', () {
+    final tx = parseNotification(
+        '출금 8,000원\n입출금통장(0001)\n편의점\n잔액 12,000원',
+        DateTime(2026, 10, 13, 12))!;
+    expect(tx.source, 'kakaobank');
+    expect(tx.type, 'expense');
+    expect(tx.amount, 8000);
+    expect(tx.account, '입출금통장(0001)');
+    expect(tx.counterparty, '편의점');
+  });
+
   test('카드 취소는 양수를 음수로 바꾸고 이미 음수면 유지한다', () {
     final at = DateTime(2026, 10, 9, 20);
     final pos = parseNotification(

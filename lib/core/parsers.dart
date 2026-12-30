@@ -210,10 +210,10 @@ String joinNotification(String? title, String text) =>
     (title == null || title.trim().isEmpty) ? text : '${title.trim()}\n$text';
 
 /// 잔액·누적·포인트 등 거래 금액이 아닌 '원' 표기를 건너뛴다.
-/// 단독 라틴 `P`는 VIP/TOP 등 일반 단어 끝과 겹치므로 쓰지 않는다.
+/// `잔액:`처럼 콜론이 있어도 잔액으로 본다. 단독 라틴 `P`는 쓰지 않는다.
 bool _isNonTxAmountContext(String before) {
-  final tail = before.length <= 12 ? before : before.substring(before.length - 12);
-  return RegExp(r'(잔액|잔고|누적|한도|포인트|원금|이자)\s*$').hasMatch(tail);
+  final tail = before.length <= 16 ? before : before.substring(before.length - 16);
+  return RegExp(r'(잔액|잔고|누적|한도|포인트|원금|이자)\s*[:：]?\s*$').hasMatch(tail);
 }
 
 int? _parseWonDigits(String? digits) {
@@ -221,68 +221,108 @@ int? _parseWonDigits(String? digits) {
   return int.tryParse(digits.replaceAll(',', ''));
 }
 
-/// 키워드 뒤 숫자가 날짜(10/14)·시각(12:30)이면 금액이 아니다.
-bool _looksLikeDateOrTimeAfter(String text, int amountEnd) {
-  if (amountEnd >= text.length) return false;
-  final next = text[amountEnd];
-  return next == '/' || next == ':';
+/// 16자리 이상이 잘려 들어오지 않게, 숫자 덩어리 경계를 확인한다.
+bool _isBoundedNumber(String text, int start, String digits) {
+  if (start > 0 && RegExp(r'[0-9]').hasMatch(text[start - 1])) return false;
+  final end = start + digits.length;
+  if (end < text.length && RegExp(r'[0-9]').hasMatch(text[end])) return false;
+  return true;
+}
+
+/// 숫자 뒤가 날짜·시각·건수·할부 단위면 금액이 아니다.
+/// `월급`처럼 단위로 시작만 하는 일반 단어는 제외한다.
+bool _isNonAmountSuffix(String text, int afterDigits) {
+  if (afterDigits >= text.length) return false;
+  final next = text[afterDigits];
+  if (next == '/' || next == ':' || next == '.' || next == '-') return true;
+  final rest = text.substring(afterDigits);
+  return RegExp(
+          r'^\s*(건|개월)(?![가-힣0-9])|^\s*월(\s|$|\d)|^\s*(일|시|분)(?![가-힣0-9])')
+      .hasMatch(rest);
 }
 
 String _guessDirection(String? amountKeyword, String text) {
-  // 금액을 고른 키워드가 있으면 그걸 따른다 (이체/송금 문구에 입금이 묻혀도 오판 방지).
   if (amountKeyword != null) {
-    return amountKeyword.startsWith('입금') ? 'income' : 'expense';
+    if (amountKeyword.startsWith('입금')) return 'income';
+    // 송금/이체로 받은 알림은 수입.
+    if ((amountKeyword == '송금' || amountKeyword == '이체') &&
+        RegExp(r'받았|들어왔|입금').hasMatch(text)) {
+      return 'income';
+    }
+    return 'expense';
   }
   final hasIn = RegExp(r'입금|받았|들어왔').hasMatch(text);
-  // 이체·송금은 입금/출금 양쪽 문맥에 쓰이므로 폴백 지출 판정에서 제외한다.
-  final hasOut = RegExp(r'출금|승인|결제|사용').hasMatch(text);
+  // "입출금" 안의 "출금"은 지출 신호가 아니다.
+  final hasOut = RegExp(r'(^|[^입])출금|승인|결제|사용').hasMatch(text);
   return hasIn && !hasOut ? 'income' : 'expense';
 }
 
+int _digitsStartInMatch(String whole, int matchStart, String digits) {
+  final local = whole.indexOf(digits, matchStart);
+  return local < 0 ? matchStart : local;
+}
+
+({int amount, String? keyword})? _pickWonAmount(String t) {
+  // 1) 키워드 + N원
+  for (final m in RegExp(
+          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})\s*원')
+      .allMatches(t)) {
+    final digits = m.group(2)!;
+    final absStart = _digitsStartInMatch(t, m.start, digits);
+    if (!_isBoundedNumber(t, absStart, digits)) continue;
+    if (_isNonTxAmountContext(t.substring(0, absStart))) continue;
+    final v = _parseWonDigits(digits);
+    if (v != null && v > 0) return (amount: v, keyword: m.group(1));
+  }
+  // 2) N원 … 입금/출금/승인/결제/받았
+  for (final m in RegExp(
+          r'([\d,]{1,15})\s*원(?:이|을)?\s*(입금|출금|결제|승인|받았|들어왔)')
+      .allMatches(t)) {
+    if (!_isBoundedNumber(t, m.start, m.group(1)!)) continue;
+    if (_isNonTxAmountContext(t.substring(0, m.start))) continue;
+    final v = _parseWonDigits(m.group(1));
+    if (v != null && v > 0) {
+      final kw = m.group(2)!;
+      return (
+        amount: v,
+        keyword: (kw == '받았' || kw == '들어왔') ? '입금' : kw,
+      );
+    }
+  }
+  // 3) 그 외 N원 (잔액·누적 제외)
+  for (final m in RegExp(r'([\d,]{1,15})\s*원').allMatches(t)) {
+    if (!_isBoundedNumber(t, m.start, m.group(1)!)) continue;
+    if (_isNonTxAmountContext(t.substring(0, m.start))) continue;
+    final v = _parseWonDigits(m.group(1));
+    if (v != null && v > 0) return (amount: v, keyword: null);
+  }
+  return null;
+}
+
+({int amount, String keyword})? _pickBareKeywordAmount(String t) {
+  // '원' 없는 금액은 보조. 날짜·건수·할부 단위는 제외.
+  for (final m in RegExp(
+          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})(?!\s*원)')
+      .allMatches(t)) {
+    final digits = m.group(2)!;
+    final absStart = _digitsStartInMatch(t, m.start, digits);
+    if (!_isBoundedNumber(t, absStart, digits)) continue;
+    if (_isNonAmountSuffix(t, absStart + digits.length)) continue;
+    if (_isNonTxAmountContext(t.substring(0, absStart))) continue;
+    final v = _parseWonDigits(digits);
+    if (v != null && v > 0) return (amount: v, keyword: m.group(1)!);
+  }
+  return null;
+}
+
 /// 템플릿 없는 알림에서 금액과 입출금 방향을 짐작한다 (수동 입력 기본값용).
-/// 잔액/누적이 먼저 나와도 입출금·승인·결제 쪽 금액을 우선한다.
+/// '원'이 붙은 금액을 먼저 고르고, 건수·할부·날짜 숫자는 버린다.
 ({int? amount, String type, String title}) guessFromText(String raw) {
   final t = _normalize(raw);
-  int? amount;
-  String? amountKeyword;
-  // 1) 입금/출금/승인/결제 등 키워드에 붙은 금액 (원 없어도 허용하되 날짜·시각은 제외)
-  final keyed = RegExp(
-          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})(\s*원)?')
-      .allMatches(t)
-      .toList();
-  for (final m in keyed) {
-    // 원이 없으면 매치 끝이 숫자 끝이다. 바로 뒤가 /나 :이면 날짜·시각이다.
-    if (m.group(3) == null && _looksLikeDateOrTimeAfter(t, m.end)) {
-      continue;
-    }
-    final v = _parseWonDigits(m.group(2));
-    if (v != null && v > 0) {
-      amount = v;
-      amountKeyword = m.group(1);
-      break;
-    }
-  }
-  // 2) 'N원 … 입금/출금' 형태
-  if (amount == null) {
-    final back = RegExp(r'([\d,]{1,15})\s*원(?:이|을)?\s*(입금|출금|결제|승인)')
-        .firstMatch(t);
-    final v = _parseWonDigits(back?.group(1));
-    if (v != null && v > 0) {
-      amount = v;
-      amountKeyword = back!.group(2);
-    }
-  }
-  // 3) 그 외 '원' 금액 — 잔액/누적 문맥은 제외
-  if (amount == null) {
-    for (final m in RegExp(r'([\d,]{1,15})\s*원').allMatches(t)) {
-      if (_isNonTxAmountContext(t.substring(0, m.start))) continue;
-      final v = _parseWonDigits(m.group(1));
-      if (v != null && v > 0) {
-        amount = v;
-        break;
-      }
-    }
-  }
+  final won = _pickWonAmount(t);
+  final bare = won == null ? _pickBareKeywordAmount(t) : null;
+  final amount = won?.amount ?? bare?.amount;
+  final amountKeyword = won?.keyword ?? bare?.keyword;
   final type = _guessDirection(amountKeyword, t);
   final first = t.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
   final title = first.length > 20 ? first.substring(0, 20) : first;
