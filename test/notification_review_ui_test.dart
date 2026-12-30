@@ -46,10 +46,13 @@ void main() {
             ),
           ),
         );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 500)),
-        );
-        await tester.pumpAndSettle();
+        // 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않으므로 고정 횟수만 펌프한다.
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+        }
         expect(find.textContaining('30,000원 입금했어'), findsOneWidget);
         expect(
           (await tester.runAsync(() => repo.summary(DateTime.now())))!.income,
@@ -57,17 +60,19 @@ void main() {
         );
         if (reject) {
           await tester.tap(find.text('아니에요'));
-          await tester.pumpAndSettle();
+          await tester.pump();
           await tester.tap(find.text('친구/개인 대화예요'));
-          await tester.pumpAndSettle();
+          await tester.pump();
           await tester.runAsync(() => tester.tap(find.text('이유를 반영하고 학습')));
         } else {
           await tester.runAsync(() => tester.tap(find.text('맞아요, 거래예요')));
         }
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 800)),
-        );
-        await tester.pumpAndSettle();
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+        }
         expect(tester.takeException(), isNull);
         expect(
           (await tester.runAsync(() => repo.summary(DateTime.now())))!.income,

@@ -53,6 +53,15 @@ void main() {
     await db.close();
   });
 
+  Future<void> pumpAsync(WidgetTester tester, {int times = 40}) async {
+    for (var i = 0; i < times; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+  }
+
   Future<void> open(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -71,7 +80,8 @@ void main() {
       await tester.tap(find.text('거래 열기'));
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await tester.pumpAndSettle();
+    // 시트 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않는다.
+    await pumpAsync(tester);
   }
 
   Future<void> settleSave(WidgetTester tester) async {
@@ -81,7 +91,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
     }
-    await tester.pumpAndSettle();
+    await pumpAsync(tester, times: 20);
     expect(state.completed!.isCompleted, true, reason: '화면 저장과 새로고침이 끝나야 한다');
   }
 

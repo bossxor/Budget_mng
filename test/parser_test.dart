@@ -116,6 +116,28 @@ void main() {
     expect(g.title.length, 20);
   });
 
+  test('guessFromText는 날짜·시각을 금액으로 잡지 않는다', () {
+    expect(guessFromText('승인 10/14 스타벅스').amount, isNull);
+    expect(guessFromText('결제 12:30 편의점').amount, isNull);
+    expect(guessFromText('출금 안내 03/01').amount, isNull);
+    // 원 없는 실제 금액은 그대로 읽는다.
+    expect(guessFromText('신한 입금 1,000,000 월급').amount, 1000000);
+  });
+
+  test('guessFromText는 이체·송금 문구가 있어도 입금 금액을 수입으로 본다', () {
+    var g = guessFromText('타행이체 입금 50,000원\n잔액 100,000원');
+    expect(g.amount, 50000);
+    expect(g.type, 'income');
+
+    g = guessFromText('카카오페이 송금으로 입금 3,000원');
+    expect(g.amount, 3000);
+    expect(g.type, 'income');
+
+    g = guessFromText('이체출금 20,000원');
+    expect(g.amount, 20000);
+    expect(g.type, 'expense');
+  });
+
   test('카드 취소는 양수를 음수로 바꾸고 이미 음수면 유지한다', () {
     final at = DateTime(2026, 10, 9, 20);
     final pos = parseNotification(

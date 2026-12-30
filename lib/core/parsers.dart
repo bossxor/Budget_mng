@@ -221,20 +221,44 @@ int? _parseWonDigits(String? digits) {
   return int.tryParse(digits.replaceAll(',', ''));
 }
 
-/// 템플릿이 없는 알림에서 금액과 입출금 방향을 짐작한다 (수동 입력 기본값용).
+/// 키워드 뒤 숫자가 날짜(10/14)·시각(12:30)이면 금액이 아니다.
+bool _looksLikeDateOrTimeAfter(String text, int amountEnd) {
+  if (amountEnd >= text.length) return false;
+  final next = text[amountEnd];
+  return next == '/' || next == ':';
+}
+
+String _guessDirection(String? amountKeyword, String text) {
+  // 금액을 고른 키워드가 있으면 그걸 따른다 (이체/송금 문구에 입금이 묻혀도 오판 방지).
+  if (amountKeyword != null) {
+    return amountKeyword.startsWith('입금') ? 'income' : 'expense';
+  }
+  final hasIn = RegExp(r'입금|받았|들어왔').hasMatch(text);
+  // 이체·송금은 입금/출금 양쪽 문맥에 쓰이므로 폴백 지출 판정에서 제외한다.
+  final hasOut = RegExp(r'출금|승인|결제|사용').hasMatch(text);
+  return hasIn && !hasOut ? 'income' : 'expense';
+}
+
+/// 템플릿 없는 알림에서 금액과 입출금 방향을 짐작한다 (수동 입력 기본값용).
 /// 잔액/누적이 먼저 나와도 입출금·승인·결제 쪽 금액을 우선한다.
 ({int? amount, String type, String title}) guessFromText(String raw) {
   final t = _normalize(raw);
   int? amount;
-  // 1) 입금/출금/승인/결제 등 키워드에 붙은 금액
+  String? amountKeyword;
+  // 1) 입금/출금/승인/결제 등 키워드에 붙은 금액 (원 없어도 허용하되 날짜·시각은 제외)
   final keyed = RegExp(
-          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})\s*원?')
+          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})(\s*원)?')
       .allMatches(t)
       .toList();
   for (final m in keyed) {
+    // 원이 없으면 매치 끝이 숫자 끝이다. 바로 뒤가 /나 :이면 날짜·시각이다.
+    if (m.group(3) == null && _looksLikeDateOrTimeAfter(t, m.end)) {
+      continue;
+    }
     final v = _parseWonDigits(m.group(2));
     if (v != null && v > 0) {
       amount = v;
+      amountKeyword = m.group(1);
       break;
     }
   }
@@ -242,8 +266,11 @@ int? _parseWonDigits(String? digits) {
   if (amount == null) {
     final back = RegExp(r'([\d,]{1,15})\s*원(?:이|을)?\s*(입금|출금|결제|승인)')
         .firstMatch(t);
-    amount = _parseWonDigits(back?.group(1));
-    if (amount != null && amount <= 0) amount = null;
+    final v = _parseWonDigits(back?.group(1));
+    if (v != null && v > 0) {
+      amount = v;
+      amountKeyword = back!.group(2);
+    }
   }
   // 3) 그 외 '원' 금액 — 잔액/누적 문맥은 제외
   if (amount == null) {
@@ -256,9 +283,7 @@ int? _parseWonDigits(String? digits) {
       }
     }
   }
-  final hasIn = RegExp(r'입금|받았|들어왔').hasMatch(t);
-  final hasOut = RegExp(r'출금|승인|결제|이체|송금|사용').hasMatch(t);
-  final type = hasIn && !hasOut ? 'income' : 'expense';
+  final type = _guessDirection(amountKeyword, t);
   final first = t.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
   final title = first.length > 20 ? first.substring(0, 20) : first;
   return (amount: amount, type: type, title: title);
