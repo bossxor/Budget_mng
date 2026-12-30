@@ -76,16 +76,39 @@
 
 ## 개발
 
+### 요구 사항
+- Flutter SDK (이 저장소 `pubspec.yaml`의 Dart SDK `^3.13.5`에 맞는 버전, 예: Flutter 3.47.7+)
+- Android용 APK 빌드 시 Android SDK / JDK
+
+### 설치·실행
+
 ```bash
 flutter pub get
-flutter test                 # 파서·정산·통장·백업 로직 테스트
+flutter run                 # 연결된 Android 기기/에뮬레이터
+```
+
+### 테스트·빌드
+
+```bash
+flutter test                # 파서·정산·통장·백업·UI 로직 테스트
+flutter analyze             # 정적 분석
 flutter build apk --release
 ```
+
+특정 파일만 돌릴 때 예: `flutter test test/parser_test.dart`
 
 - Flutter + Kotlin(`NotificationListenerService`), 로컬 SQLite(sqflite)
 - 알림 원문은 기기 내부 `budget.db`에만 저장되며 외부로 전송되지 않습니다.
 - Windows 네트워크 드라이브에서는 Gradle 빌드가 실패할 수 있으니 로컬 디스크에서 빌드하세요.
 - 디버그 빌드에서는 `adb shell cmd notification post`로 보낸 테스트 알림도 수집합니다 (릴리스 빌드에서는 무시).
+
+### 이번 PR 변경 요약 (주간 개선)
+
+- 템플릿 없는 알림 금액 짐작(`guessFromText`)이 **잔액·누적·포인트**보다 **입금/출금/승인/결제** 금액을 우선
+- VIP/TOP처럼 단어 끝 `P`를 포인트로 오인하던 문제 수정
+- 화살표 없는 카카오뱅크형 두 줄 알림 파싱
+- 빈 입력·0원·잘못된 형식·안내형 저장 잠금·알림 정책 등 단위 테스트 보강
+- `auto_posting_ui_test`의 로딩 스피너 `pumpAndSettle` 무한 대기 수정
 
 ## 라이선스
 

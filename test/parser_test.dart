@@ -73,4 +73,86 @@ void main() {
     expect(tx.account, '입출금통장(0001)');
     expect(tx.balance, 15000);
   });
+
+  test('빈 입력·공백·잘못된 형식은 파싱하지 않는다', () {
+    final at = DateTime(2026, 10, 13, 12);
+    expect(parseNotification('', at), isNull);
+    expect(parseNotification('   \n\t  ', at), isNull);
+    expect(parseNotification('승인만 있고 금액 없음', at), isNull);
+    expect(parseNotification('출금 0원', at), isNull);
+    expect(parseNotification('잔액만 있어요 1원', at), isNull);
+    expect(parseBankTransfer('입금 1,000원 인증번호 999999', at), isNull);
+    expect(parseBankTransfer('입금: 1,000원\n출금: 500원', at), isNull);
+  });
+
+  test('joinNotification은 빈 제목을 본문만으로 합친다', () {
+    expect(joinNotification(null, '본문'), '본문');
+    expect(joinNotification('', '본문'), '본문');
+    expect(joinNotification('  ', '본문'), '본문');
+    expect(joinNotification('입금 100원', '잔액 200원'), '입금 100원\n잔액 200원');
+  });
+
+  test('guessFromText 빈 입력·0원·VIP 문구 경계', () {
+    var g = guessFromText('');
+    expect(g.amount, isNull);
+    expect(g.title, '');
+    expect(g.type, 'expense');
+
+    g = guessFromText('   ');
+    expect(g.amount, isNull);
+
+    g = guessFromText('출금 0원');
+    expect(g.amount, isNull);
+
+    // VIP/TOP 끝의 라틴 P를 포인트로 오인하면 안 된다.
+    g = guessFromText('VIP 5,000원 결제');
+    expect(g.amount, 5000);
+    expect(g.type, 'expense');
+
+    g = guessFromText('포인트 9,000원\n출금 1,200원');
+    expect(g.amount, 1200);
+
+    g = guessFromText('${'가' * 30}\n출금 100원');
+    expect(g.title.length, 20);
+  });
+
+  test('카드 취소는 양수를 음수로 바꾸고 이미 음수면 유지한다', () {
+    final at = DateTime(2026, 10, 9, 20);
+    final pos = parseNotification(
+        '삼성1234취소 홍*동\n4,020원 일시불\n10/09 19:41 쿠팡\n누적1,100,000원', at)!;
+    expect(pos.amount, -4020);
+    expect(pos.kind, 'cancel');
+    final neg = parseNotification(
+        '삼성1234취소 홍*동\n-4,020원 일시불\n10/09 19:41 쿠팡\n누적1,100,000원', at)!;
+    expect(neg.amount, -4020);
+  });
+
+  test('ParsedTx title은 가맹점·상대·기본값을 순서대로 쓴다', () {
+    expect(
+        ParsedTx(
+                source: 'auto',
+                type: 'expense',
+                amount: 1,
+                occurredAt: DateTime(2026, 1, 1),
+                merchant: '마트')
+            .title,
+        '마트');
+    expect(
+        ParsedTx(
+                source: 'auto',
+                type: 'income',
+                amount: 1,
+                occurredAt: DateTime(2026, 1, 1),
+                counterparty: '민수')
+            .title,
+        '민수');
+    expect(
+        ParsedTx(
+                source: 'auto',
+                type: 'expense',
+                amount: 1,
+                occurredAt: DateTime(2026, 1, 1))
+            .title,
+        '(알 수 없음)');
+  });
 }

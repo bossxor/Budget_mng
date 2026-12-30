@@ -210,9 +210,10 @@ String joinNotification(String? title, String text) =>
     (title == null || title.trim().isEmpty) ? text : '${title.trim()}\n$text';
 
 /// 잔액·누적·포인트 등 거래 금액이 아닌 '원' 표기를 건너뛴다.
+/// 단독 라틴 `P`는 VIP/TOP 등 일반 단어 끝과 겹치므로 쓰지 않는다.
 bool _isNonTxAmountContext(String before) {
   final tail = before.length <= 12 ? before : before.substring(before.length - 12);
-  return RegExp(r'(잔액|잔고|누적|한도|포인트|P|원금|이자)\s*$').hasMatch(tail);
+  return RegExp(r'(잔액|잔고|누적|한도|포인트|원금|이자)\s*$').hasMatch(tail);
 }
 
 int? _parseWonDigits(String? digits) {
