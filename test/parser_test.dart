@@ -47,4 +47,30 @@ void main() {
     g = guessFromText('금액 정보 없음');
     expect(g.amount, isNull);
   });
+
+  test('잔액·누적이 먼저 나와도 거래 금액을 고른다', () {
+    var g = guessFromText('잔액: 900,000원\n출금: 20,000원\n계좌: 생활비 통장\n내용: 마트');
+    expect(g.amount, 20000);
+    expect(g.type, 'expense');
+    g = guessFromText('누적1,200,000원\n승인 1,500원 커피');
+    expect(g.amount, 1500);
+    expect(g.type, 'expense');
+    g = guessFromText('12,000원이 입금되었습니다\n잔액 99,000원');
+    expect(g.amount, 12000);
+    expect(g.type, 'income');
+    g = guessFromText('잔액 30,000원');
+    expect(g.amount, isNull);
+  });
+
+  test('화살표 없는 카카오뱅크형 두 줄도 읽는다', () {
+    final tx = parseNotification(
+        '입금 5,000원\n김민수\n입출금통장(0001)\n잔액 15,000원',
+        DateTime(2026, 10, 13, 12))!;
+    expect(tx.source, 'kakaobank');
+    expect(tx.amount, 5000);
+    expect(tx.type, 'income');
+    expect(tx.counterparty, '김민수');
+    expect(tx.account, '입출금통장(0001)');
+    expect(tx.balance, 15000);
+  });
 }

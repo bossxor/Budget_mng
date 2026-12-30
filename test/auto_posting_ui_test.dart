@@ -40,14 +40,14 @@ void main() {
     state.dispose();
     await db.close();
   });
+  /// 로딩 스피너가 있으면 pumpAndSettle이 끝나지 않으므로 고정 횟수만 펌프한다.
   Future<void> settle(WidgetTester t) async {
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 60; i++) {
       await t.pump(const Duration(milliseconds: 50));
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 30)),
       );
     }
-    await t.pumpAndSettle();
   }
 
   testWidgets('안내형 확인에서 범위를 확인한 뒤 직접 자동 반영을 지정한다', (t) async {
@@ -81,9 +81,9 @@ void main() {
           .first,
     );
     await t.ensureVisible(find.text('이 패턴은 지금부터 자동 반영'));
-    await t.pumpAndSettle();
+    await t.pump();
     await t.runAsync(() => t.tap(find.text('이 패턴은 지금부터 자동 반영')));
-    await t.pumpAndSettle();
+    await t.pump();
     expect(find.text('이 패턴만 자동 반영할까요?'), findsOneWidget);
     await t.runAsync(() => t.tap(find.text('이 패턴만 자동 반영')));
     await settle(t);

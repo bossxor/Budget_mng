@@ -99,6 +99,28 @@ void main() {
     expect(cafe.delta, -20000);
   });
 
+  test('월말 결산: 이번 달에 없는 전월 카테고리도 감소로 보인다', () async {
+    final prev = DateTime(month.year, month.month - 1, 8, 12);
+    await repo.addManual(
+        type: 'expense',
+        amount: 10000,
+        title: '버스',
+        category: '교통',
+        at: prev);
+    await repo.addManual(
+        type: 'expense',
+        amount: 20000,
+        title: '점심',
+        category: '식비',
+        at: DateTime(month.year, month.month, 2, 12));
+    final r = await buildReport(repo, month);
+    final transit = r.categories.firstWhere((c) => c.category == '교통');
+    expect(transit.amount, 0);
+    expect(transit.previous, 10000);
+    expect(transit.delta, -10000);
+    expect(r.expense, 20000);
+  });
+
   test('원문 보관 기간이 지난 처리 완료 알림만 지운다', () async {
     final old = DateTime.now().subtract(const Duration(days: 200)).millisecondsSinceEpoch;
     await db.insert('raw_notification',

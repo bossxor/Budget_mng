@@ -89,6 +89,10 @@ final _card = RegExp(
 final _kakaoBank = RegExp(
     r'^(입금|출금)\s+([\d,]+)원\n(.+?)\s*(?:->|→)\s*(.+?)\s*\n잔액\s*([\d,]+)원',
     multiLine: true);
+// 화살표 없이 상대/계좌가 두 줄로 오는 카카오뱅크 변형.
+final _kakaoBankPlain = RegExp(
+    r'^(입금|출금)\s+([\d,]+)원\n([^\n]+)\n([^\n]+)\n잔액\s*([\d,]+)원',
+    multiLine: true);
 final _sms = RegExp(
     r'^(입금|출금)\n(\d\d)/(\d\d)\s+(\d\d):(\d\d)\s+([\d,]+)\n계좌\s+(\S+)\n내용[ \t]*(.*)\n(?:메모[ \t]*(.*)\n)?잔액\s+([\d,]+)',
     multiLine: true);
@@ -124,19 +128,22 @@ ParsedTx? parseNotification(String raw, DateTime received) {
     );
   }
 
-  m = _kakaoBank.firstMatch(t);
+  m = _kakaoBank.firstMatch(t) ?? _kakaoBankPlain.firstMatch(t);
   if (m != null) {
     final incoming = m[1] == '입금';
-    final from = m[3]!, to = m[4]!;
-    return ParsedTx(
-      source: 'kakaobank',
-      type: incoming ? 'income' : 'expense',
-      amount: _n(m[2]!),
-      occurredAt: received, // 알림에 시각 없음
-      counterparty: incoming ? from : to,
-      account: incoming ? to : from,
-      balance: _n(m[5]!),
-    );
+    final from = m[3]!.trim(), to = m[4]!.trim();
+    // 잔액만 있는 줄·빈 줄을 계좌로 오인하지 않는다.
+    if (from.isNotEmpty && to.isNotEmpty && !from.startsWith('잔액') && !to.startsWith('잔액')) {
+      return ParsedTx(
+        source: 'kakaobank',
+        type: incoming ? 'income' : 'expense',
+        amount: _n(m[2]!),
+        occurredAt: received, // 알림에 시각 없음
+        counterparty: incoming ? from : to,
+        account: incoming ? to : from,
+        balance: _n(m[5]!),
+      );
+    }
   }
 
   m = _sms.firstMatch(t);
@@ -202,14 +209,55 @@ ParsedTx? parseNotification(String raw, DateTime received) {
 String joinNotification(String? title, String text) =>
     (title == null || title.trim().isEmpty) ? text : '${title.trim()}\n$text';
 
+/// 잔액·누적·포인트 등 거래 금액이 아닌 '원' 표기를 건너뛴다.
+bool _isNonTxAmountContext(String before) {
+  final tail = before.length <= 12 ? before : before.substring(before.length - 12);
+  return RegExp(r'(잔액|잔고|누적|한도|포인트|P|원금|이자)\s*$').hasMatch(tail);
+}
+
+int? _parseWonDigits(String? digits) {
+  if (digits == null || digits.isEmpty) return null;
+  return int.tryParse(digits.replaceAll(',', ''));
+}
+
 /// 템플릿이 없는 알림에서 금액과 입출금 방향을 짐작한다 (수동 입력 기본값용).
+/// 잔액/누적이 먼저 나와도 입출금·승인·결제 쪽 금액을 우선한다.
 ({int? amount, String type, String title}) guessFromText(String raw) {
   final t = _normalize(raw);
-  final a = RegExp(r'([\d,]{1,15})\s*원').firstMatch(t) ??
-      RegExp(r'(?:입금|출금|승인|결제|이체|송금)\D{0,6}?([\d,]{1,15})').firstMatch(t);
-  final digits = a?.group(1)?.replaceAll(',', '');
-  final amount = (digits == null || digits.isEmpty) ? null : int.tryParse(digits);
-  final type = RegExp(r'입금|받았|들어왔').hasMatch(t) ? 'income' : 'expense';
+  int? amount;
+  // 1) 입금/출금/승인/결제 등 키워드에 붙은 금액
+  final keyed = RegExp(
+          r'(입금|출금|입금액|출금액|승인|결제|이체|송금)(?:완료)?\s*[:：]?\s*([\d,]{1,15})\s*원?')
+      .allMatches(t)
+      .toList();
+  for (final m in keyed) {
+    final v = _parseWonDigits(m.group(2));
+    if (v != null && v > 0) {
+      amount = v;
+      break;
+    }
+  }
+  // 2) 'N원 … 입금/출금' 형태
+  if (amount == null) {
+    final back = RegExp(r'([\d,]{1,15})\s*원(?:이|을)?\s*(입금|출금|결제|승인)')
+        .firstMatch(t);
+    amount = _parseWonDigits(back?.group(1));
+    if (amount != null && amount <= 0) amount = null;
+  }
+  // 3) 그 외 '원' 금액 — 잔액/누적 문맥은 제외
+  if (amount == null) {
+    for (final m in RegExp(r'([\d,]{1,15})\s*원').allMatches(t)) {
+      if (_isNonTxAmountContext(t.substring(0, m.start))) continue;
+      final v = _parseWonDigits(m.group(1));
+      if (v != null && v > 0) {
+        amount = v;
+        break;
+      }
+    }
+  }
+  final hasIn = RegExp(r'입금|받았|들어왔').hasMatch(t);
+  final hasOut = RegExp(r'출금|승인|결제|이체|송금|사용').hasMatch(t);
+  final type = hasIn && !hasOut ? 'income' : 'expense';
   final first = t.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
   final title = first.length > 20 ? first.substring(0, 20) : first;
   return (amount: amount, type: type, title: title);
